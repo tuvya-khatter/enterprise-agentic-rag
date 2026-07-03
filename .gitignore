@@ -30,4 +30,7 @@ htmlcov/
 data/samples/*.pdf
 data/evals/*.jsonl
 !data/evals/.gitkeep
+# The golden dataset is committed — eval numbers must be reproducible
+!data/evals/golden.jsonl
+data/evals/results/
 pgdata/

@@ -1,0 +1,50 @@
+{"query": "What are the six pillars of the AWS Well-Architected Framework?", "relevant_doc_ids": ["wellarchitected-framework"], "expected_answer_contains": ["operational excellence", "security", "reliability", "performance efficiency", "cost optimization", "sustainability"]}
+{"query": "What is the AWS Well-Architected Framework and who should use it?", "relevant_doc_ids": ["wellarchitected-framework"], "expected_answer_contains": ["best practices", "workload", "architect"]}
+{"query": "What are the general design principles of the Well-Architected Framework?", "relevant_doc_ids": ["wellarchitected-framework"], "expected_answer_contains": ["capacity", "test", "automate", "evolve"]}
+{"query": "What does the Well-Architected Framework mean by a workload?", "relevant_doc_ids": ["wellarchitected-framework"], "expected_answer_contains": ["resources", "business value"]}
+{"query": "How does the Well-Architected review process work?", "relevant_doc_ids": ["wellarchitected-framework"], "expected_answer_contains": ["review", "questions", "improve"]}
+{"query": "What is the purpose of the AWS Well-Architected Tool?", "relevant_doc_ids": ["wellarchitected-framework"], "expected_answer_contains": ["review", "workload", "measure"]}
+{"query": "What are trade-offs between the pillars of the Well-Architected Framework?", "relevant_doc_ids": ["wellarchitected-framework"], "expected_answer_contains": ["trade-off", "cost", "reliability"]}
+{"query": "Why should you stop guessing capacity needs in the cloud?", "relevant_doc_ids": ["wellarchitected-framework"], "expected_answer_contains": ["capacity", "scale", "demand"]}
+{"query": "What are the design principles of the operational excellence pillar?", "relevant_doc_ids": ["wellarchitected-operational-excellence-pillar"], "expected_answer_contains": ["operations as code", "small", "reversible", "failure"]}
+{"query": "What does performing operations as code mean?", "relevant_doc_ids": ["wellarchitected-operational-excellence-pillar"], "expected_answer_contains": ["code", "automate", "human error"]}
+{"query": "How should teams learn from operational failures?", "relevant_doc_ids": ["wellarchitected-operational-excellence-pillar"], "expected_answer_contains": ["lessons", "share", "improve"]}
+{"query": "What is a runbook and how is it used in operations?", "relevant_doc_ids": ["wellarchitected-operational-excellence-pillar"], "expected_answer_contains": ["runbook", "procedure"]}
+{"query": "How do you understand the health of your workload operationally?", "relevant_doc_ids": ["wellarchitected-operational-excellence-pillar"], "expected_answer_contains": ["metrics", "observability", "health"]}
+{"query": "What is a game day and why should you run one?", "relevant_doc_ids": ["wellarchitected-operational-excellence-pillar"], "expected_answer_contains": ["game day", "simulate", "test"]}
+{"query": "How should organizations structure teams for cloud operations?", "relevant_doc_ids": ["wellarchitected-operational-excellence-pillar"], "expected_answer_contains": ["ownership", "responsibilities"]}
+{"query": "What are the design principles of the security pillar?", "relevant_doc_ids": ["wellarchitected-security-pillar"], "expected_answer_contains": ["identity", "traceability", "layers", "encrypt"]}
+{"query": "What is the principle of least privilege in IAM?", "relevant_doc_ids": ["wellarchitected-security-pillar"], "expected_answer_contains": ["least privilege", "permissions", "access"]}
+{"query": "How should data be protected at rest and in transit on AWS?", "relevant_doc_ids": ["wellarchitected-security-pillar"], "expected_answer_contains": ["encrypt", "rest", "transit", "KMS"]}
+{"query": "How should you prepare for and respond to security incidents?", "relevant_doc_ids": ["wellarchitected-security-pillar"], "expected_answer_contains": ["incident response", "playbook", "practice"]}
+{"query": "What is defense in depth and how do you apply it?", "relevant_doc_ids": ["wellarchitected-security-pillar"], "expected_answer_contains": ["layers", "defense", "controls"]}
+{"query": "How do you enable traceability in a cloud environment?", "relevant_doc_ids": ["wellarchitected-security-pillar"], "expected_answer_contains": ["log", "monitor", "audit"]}
+{"query": "What are best practices for managing credentials and secrets?", "relevant_doc_ids": ["wellarchitected-security-pillar"], "expected_answer_contains": ["secrets", "rotate", "credentials"]}
+{"query": "How should network security be designed on AWS?", "relevant_doc_ids": ["wellarchitected-security-pillar"], "expected_answer_contains": ["network", "layers", "traffic"]}
+{"query": "What are the design principles of the reliability pillar?", "relevant_doc_ids": ["wellarchitected-reliability-pillar"], "expected_answer_contains": ["recover", "scale", "capacity", "automation"]}
+{"query": "How should I design a system for fault tolerance on AWS?", "relevant_doc_ids": ["wellarchitected-reliability-pillar"], "expected_answer_contains": ["availability zones", "redundancy", "failover"]}
+{"query": "What is the difference between high availability and disaster recovery?", "relevant_doc_ids": ["wellarchitected-reliability-pillar"], "expected_answer_contains": ["availability", "disaster recovery", "RTO", "RPO"]}
+{"query": "What are RTO and RPO and how do they shape DR strategy?", "relevant_doc_ids": ["wellarchitected-reliability-pillar"], "expected_answer_contains": ["recovery time objective", "recovery point objective"]}
+{"query": "How does throttling protect a service from overload?", "relevant_doc_ids": ["wellarchitected-reliability-pillar"], "expected_answer_contains": ["throttl", "limit", "requests"]}
+{"query": "Why should you test recovery procedures?", "relevant_doc_ids": ["wellarchitected-reliability-pillar"], "expected_answer_contains": ["test", "recovery", "failure"]}
+{"query": "What is a static stability pattern in reliable architectures?", "relevant_doc_ids": ["wellarchitected-reliability-pillar"], "expected_answer_contains": ["static stability", "impairment"]}
+{"query": "How should retries and backoff be implemented for reliability?", "relevant_doc_ids": ["wellarchitected-reliability-pillar"], "expected_answer_contains": ["retry", "backoff", "jitter"]}
+{"query": "What are the design principles of the performance efficiency pillar?", "relevant_doc_ids": ["wellarchitected-performance-efficiency-pillar"], "expected_answer_contains": ["serverless", "experiment", "global"]}
+{"query": "How do you select the right compute option for a workload?", "relevant_doc_ids": ["wellarchitected-performance-efficiency-pillar"], "expected_answer_contains": ["instances", "containers", "functions"]}
+{"query": "How should storage be selected for performance?", "relevant_doc_ids": ["wellarchitected-performance-efficiency-pillar"], "expected_answer_contains": ["storage", "access pattern", "throughput"]}
+{"query": "Why does going global in minutes matter for performance?", "relevant_doc_ids": ["wellarchitected-performance-efficiency-pillar"], "expected_answer_contains": ["region", "latency", "users"]}
+{"query": "How can caching improve workload performance?", "relevant_doc_ids": ["wellarchitected-performance-efficiency-pillar"], "expected_answer_contains": ["cach", "latency"]}
+{"query": "How should you monitor performance to detect bottlenecks?", "relevant_doc_ids": ["wellarchitected-performance-efficiency-pillar"], "expected_answer_contains": ["metrics", "monitor", "bottleneck"]}
+{"query": "What are the design principles of the cost optimization pillar?", "relevant_doc_ids": ["wellarchitected-cost-optimization-pillar"], "expected_answer_contains": ["cloud financial management", "consumption", "measure"]}
+{"query": "What is Cloud Financial Management?", "relevant_doc_ids": ["wellarchitected-cost-optimization-pillar"], "expected_answer_contains": ["cost", "financial", "organization"]}
+{"query": "How do you implement cost awareness across an organization?", "relevant_doc_ids": ["wellarchitected-cost-optimization-pillar"], "expected_answer_contains": ["cost", "awareness", "accountability"]}
+{"query": "What pricing models can reduce AWS costs?", "relevant_doc_ids": ["wellarchitected-cost-optimization-pillar"], "expected_answer_contains": ["savings plans", "reserved", "spot"]}
+{"query": "How does right-sizing reduce cost?", "relevant_doc_ids": ["wellarchitected-cost-optimization-pillar"], "expected_answer_contains": ["right-siz", "utilization", "instance"]}
+{"query": "How should unused or idle resources be handled to control cost?", "relevant_doc_ids": ["wellarchitected-cost-optimization-pillar"], "expected_answer_contains": ["idle", "unused", "decommission"]}
+{"query": "How do you measure and attribute cloud costs to teams?", "relevant_doc_ids": ["wellarchitected-cost-optimization-pillar"], "expected_answer_contains": ["tag", "attribution", "usage"]}
+{"query": "What are the design principles of the sustainability pillar?", "relevant_doc_ids": ["wellarchitected-sustainability-pillar"], "expected_answer_contains": ["impact", "utilization", "efficient"]}
+{"query": "How can you reduce the environmental impact of cloud workloads?", "relevant_doc_ids": ["wellarchitected-sustainability-pillar"], "expected_answer_contains": ["sustainability", "energy", "utilization"]}
+{"query": "How does increasing utilization improve sustainability?", "relevant_doc_ids": ["wellarchitected-sustainability-pillar"], "expected_answer_contains": ["utilization", "idle", "efficiency"]}
+{"query": "How do managed services help with sustainability goals?", "relevant_doc_ids": ["wellarchitected-sustainability-pillar"], "expected_answer_contains": ["managed services", "shared", "efficiency"]}
+{"query": "What data management practices support sustainability?", "relevant_doc_ids": ["wellarchitected-sustainability-pillar"], "expected_answer_contains": ["lifecycle", "storage", "delete"]}
+{"query": "Compare the Reliability and Security pillar guidance on protecting data.", "relevant_doc_ids": ["wellarchitected-reliability-pillar", "wellarchitected-security-pillar"], "expected_answer_contains": ["backup", "encrypt"]}

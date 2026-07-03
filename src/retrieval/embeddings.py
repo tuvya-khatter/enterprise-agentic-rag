@@ -1,6 +1,7 @@
-"""Amazon Bedrock Titan embedding client with batching and retries."""
+"""Amazon Bedrock Titan embedding client with concurrent requests and retries."""
 import json
-from typing import Sequence
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 
 import boto3
 from tenacity import retry, stop_after_attempt, wait_exponential
@@ -11,9 +12,13 @@ settings = get_settings()
 
 
 class BedrockEmbeddings:
-    """Embeds text via Titan v2 on Bedrock. Batches up to 25 texts per call."""
+    """Embeds text via Titan v2 on Bedrock.
 
-    BATCH_SIZE = 25
+    Titan has no native batch API — each text is one invoke_model call — so
+    embed_documents fans the calls out across a thread pool. Order is preserved.
+    """
+
+    MAX_WORKERS = 12  # concurrent Bedrock calls; well under default rate limits
     DIM = 1024
 
     def __init__(self) -> None:
@@ -35,8 +40,11 @@ class BedrockEmbeddings:
         return result["embedding"]
 
     def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
-        """Embed many texts. Titan doesn't support native batching so we loop."""
-        return [self._embed_single(t) for t in texts]
+        """Embed many texts concurrently (executor.map preserves input order)."""
+        if not texts:
+            return []
+        with ThreadPoolExecutor(max_workers=self.MAX_WORKERS) as pool:
+            return list(pool.map(self._embed_single, texts))
 
     def embed_query(self, text: str) -> list[float]:
         return self._embed_single(text)
