@@ -49,7 +49,7 @@ class Reranker:
         pairs = [(query, c.content) for c in chunks]
         scores = self._local_model.predict(pairs)
 
-        for c, s in zip(chunks, scores):
+        for c, s in zip(chunks, scores, strict=True):
             c.score = float(s)
 
         return sorted(chunks, key=lambda c: c.score, reverse=True)[:top_k]

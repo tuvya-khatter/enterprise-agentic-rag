@@ -48,10 +48,7 @@ class HybridRetriever:
         ).mappings().all()
 
         corpus = [r["content"].lower().split() for r in rows]
-        if not corpus:
-            bm25 = BM25Okapi([[""]])
-        else:
-            bm25 = BM25Okapi(corpus)
+        bm25 = BM25Okapi(corpus) if corpus else BM25Okapi([[""]])
         self._bm25_cache[tenant_id] = (bm25, [dict(r) for r in rows])
         return self._bm25_cache[tenant_id]
 
@@ -96,7 +93,7 @@ class HybridRetriever:
         if not rows:
             return []
         scores = bm25.get_scores(query.lower().split())
-        ranked = sorted(zip(rows, scores), key=lambda p: p[1], reverse=True)[:top_k]
+        ranked = sorted(zip(rows, scores, strict=True), key=lambda p: p[1], reverse=True)[:top_k]
         return [
             RetrievedChunk(
                 chunk_id=str(r["id"]),
@@ -139,7 +136,18 @@ class HybridRetriever:
         dense_k: int = 25,
         sparse_k: int = 25,
         filter_doc_ids: list[str] | None = None,
+        mode: str = "hybrid",
     ) -> list[RetrievedChunk]:
+        """Retrieve top_k chunks. mode selects the strategy:
+
+        - "hybrid" (default): dense + sparse fused with RRF
+        - "vector": dense-only (pgvector cosine) — ablation baseline
+        - "bm25":   sparse-only (BM25)           — ablation baseline
+        """
+        if mode == "vector":
+            return self._dense_search(query, tenant_id, top_k, filter_doc_ids)
+        if mode == "bm25":
+            return self._sparse_search(query, tenant_id, top_k)
         dense = self._dense_search(query, tenant_id, dense_k, filter_doc_ids)
         sparse = self._sparse_search(query, tenant_id, sparse_k)
         return self._reciprocal_rank_fusion(dense, sparse, top_k)
