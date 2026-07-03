@@ -14,6 +14,7 @@ Cache pricing vs normal pricing:
 Minimum cacheable prefix: ~1,024 tokens (Sonnet) / ~2,048 tokens (Haiku).
 If content is below the minimum, Bedrock silently skips caching — no error.
 """
+import copy
 import json
 from typing import Any
 
@@ -116,6 +117,22 @@ class BedrockLLM:
         if tools_with_cache:
             tools_with_cache[-1]["cache_control"] = {"type": "ephemeral"}
 
+        # ── Conversation prefix: cache_control on the newest message ──────────
+        # System + tools alone (~820 tokens) sit BELOW Haiku's minimum cacheable
+        # prefix (~2k tokens), so on their own they never actually cache. Marking
+        # the end of the conversation each turn caches the whole growing prefix
+        # (system + tools + all messages so far) — turn N+1 re-reads turn N's
+        # prefix at 10% price. Standard incremental-caching pattern.
+        messages_with_cache = copy.deepcopy(messages)
+        last = messages_with_cache[-1]
+        if isinstance(last.get("content"), list) and last["content"]:
+            last["content"][-1] = dict(last["content"][-1])
+            last["content"][-1]["cache_control"] = {"type": "ephemeral"}
+        elif isinstance(last.get("content"), str):
+            last["content"] = [
+                {"type": "text", "text": last["content"], "cache_control": {"type": "ephemeral"}}
+            ]
+
         body = json.dumps(
             {
                 "anthropic_version": "bedrock-2023-05-31",
@@ -123,7 +140,7 @@ class BedrockLLM:
                 "temperature": temperature,
                 "system": system_with_cache,
                 "tools": tools_with_cache,
-                "messages": messages,
+                "messages": messages_with_cache,
             }
         )
         resp = self.client.invoke_model(

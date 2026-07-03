@@ -42,6 +42,15 @@ class AgentTrace(BaseModel):
     latency_ms_per_node: dict[str, int]
 
 
+class Groundedness(BaseModel):
+    """Result of the claim-level groundedness audit run on every cited answer."""
+    verdict: str                        # passed | revised | skipped
+    claims_total: int                   # factual claims found in the answer
+    claims_unsupported: int             # claims not supported by cited chunks
+    unsupported_claims: list[str]       # the claims stripped in a "revised" answer
+    attempts: int                       # self-correction round-trips taken
+
+
 class QueryMetadata(BaseModel):
     model: str
     tokens_in: int
@@ -58,6 +67,7 @@ class QueryResponse(BaseModel):
     answer: str
     citations: list[Citation]
     agent_trace: AgentTrace
+    groundedness: Groundedness | None = None   # absent for clarifications / uncited answers
     metadata: QueryMetadata
 
 

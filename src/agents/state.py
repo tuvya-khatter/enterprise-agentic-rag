@@ -18,10 +18,10 @@ class AgentState(TypedDict, total=False):
     messages: list[dict[str, Any]]
 
     # ── Pending tool dispatch ─────────────────────────────────────────────────
-    # Set by agent_node when Claude picks a tool; cleared after tool_executor_node runs.
-    pending_tool_name: str
-    pending_tool_input: dict[str, Any]
-    pending_tool_id: str        # Claude's tool_use block id — must round-trip in tool_result
+    # Set by agent_node when Claude picks tools. Claude may emit SEVERAL tool_use
+    # blocks in one turn (parallel tool calls); the protocol requires a tool_result
+    # for every block id, so we track them all: [{"name", "input", "id"}, ...]
+    pending_tools: list[dict[str, Any]]
 
     # ── Accumulated retrieval ─────────────────────────────────────────────────
     # All chunks retrieved across every search_knowledge_base call this turn.
@@ -36,6 +36,15 @@ class AgentState(TypedDict, total=False):
     # ── Control ───────────────────────────────────────────────────────────────
     is_done: bool      # True when agent calls answer_directly or request_clarification
     iteration: int     # number of agent turns taken (each turn = one Claude call)
+
+    # ── Groundedness verification ─────────────────────────────────────────────
+    # groundedness: final audit report set by verifier_node —
+    #   {verdict: passed|revised|skipped, claims_total, claims_unsupported,
+    #    unsupported_claims, attempts}
+    #   Unset while the verifier is still sending the agent back to self-correct.
+    # verifier_attempts: how many times the verifier has bounced the answer back.
+    groundedness: dict[str, Any]
+    verifier_attempts: int
 
     # ── Telemetry ─────────────────────────────────────────────────────────────
     nodes_executed: list[str]

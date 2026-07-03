@@ -8,12 +8,10 @@ Tools available:
 - answer_directly:       emit the final grounded answer (terminal)
 - request_clarification: ask the user a question before proceeding (terminal)
 """
-import json
 from typing import Any
 
 from src.retrieval.hybrid import HybridRetriever
 from src.retrieval.rerank import Reranker
-
 
 # ── Tool schemas (passed to Claude's tool_use API) ────────────────────────────
 

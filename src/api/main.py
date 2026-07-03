@@ -18,6 +18,7 @@ from src.agents.llm import BedrockLLM
 from src.api.schemas import (
     AgentTrace,
     Citation,
+    Groundedness,
     HealthResponse,
     IngestRequest,
     IngestResponse,
@@ -29,6 +30,7 @@ from src.api.schemas import (
 from src.auth.jwt import get_current_user
 from src.observability.telemetry import (
     COST_COUNTER,
+    GROUNDEDNESS_COUNTER,
     QUERY_COUNTER,
     QUERY_LATENCY,
     TOKEN_COUNTER,
@@ -117,6 +119,11 @@ def query_endpoint(
             cache_read_tokens
         )
         COST_COUNTER.labels(tenant_id=user["tenant_id"]).inc(cost)
+        if final_state.get("groundedness"):
+            GROUNDEDNESS_COUNTER.labels(
+                tenant_id=user["tenant_id"],
+                verdict=final_state["groundedness"]["verdict"],
+            ).inc()
 
         # Build a structured summary of every tool call the agent made
         tool_calls: list[ToolCall] = []
@@ -139,9 +146,12 @@ def query_endpoint(
                 elif name in ("answer_directly", "request_clarification"):
                     tool_calls.append(ToolCall(tool_name=name))
 
+        groundedness_report = final_state.get("groundedness")
+
         response = QueryResponse(
             answer=final_state.get("answer", ""),
             citations=[Citation(**c) for c in final_state.get("citations", [])],
+            groundedness=Groundedness(**groundedness_report) if groundedness_report else None,
             agent_trace=AgentTrace(
                 tool_calls=tool_calls,
                 nodes_executed=final_state.get("nodes_executed", []),
@@ -175,7 +185,9 @@ def query_endpoint(
             cost_usd=cost,
             latency_ms=latency_ms,
             request_id=request_id,
-            critic_passed=final_state.get("clarification_needed") is None,  # proxy: True if agent answered
+            # True only when the groundedness audit fully passed; False when the
+            # answer had to be revised or the audit was skipped/never ran.
+            critic_passed=bool(groundedness_report) and groundedness_report["verdict"] == "passed",
         )
         db.add(log_row)
         db.commit()
@@ -217,7 +229,7 @@ def ingest_endpoint(
     db.add(doc)
     db.flush()
 
-    for pos, (chunk_text, emb) in enumerate(zip(chunks_text, embeddings)):
+    for pos, (chunk_text, emb) in enumerate(zip(chunks_text, embeddings, strict=True)):
         db.add(
             Chunk(
                 document_id=doc.id,

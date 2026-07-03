@@ -56,6 +56,10 @@ Your goal: answer the user's question accurately, completely, and with citations
    one for each distinct sub-topic — then synthesize across all results.
 3. When you have enough context, call answer_directly with grounded, cited answer.
 4. Never fabricate information. If the knowledge base doesn't contain the answer, say so.
+5. Use ONLY information from the retrieved chunks. Do NOT add facts from your general
+   knowledge, even when you are certain they are true — an unretrieved fact is an
+   ungrounded fact, and your answer will be audited claim-by-claim against the chunks.
+   A short, fully-grounded answer beats a comprehensive one padded with unretrieved facts.
 """
 
 
@@ -80,19 +84,26 @@ def agent_node(state: AgentState, llm: BedrockLLM) -> AgentState:
         system=AGENT_SYSTEM,
         messages=state["messages"],
         tools=TOOL_DEFINITIONS,
-        max_tokens=1024,
+        # Cited answers + forced reasoning fields get long; too small a cap
+        # truncates the tool-call JSON mid-stream and drops required keys.
+        max_tokens=2048,
     )
 
     # Append Claude's response to the conversation so the next turn has full context
     state["messages"].append({"role": "assistant", "content": content_blocks})
 
-    # Find the tool_use block Claude emitted (there will be exactly one)
-    tool_block = next(
-        (b for b in content_blocks if isinstance(b, dict) and b.get("type") == "tool_use"),
+    # Claude may emit SEVERAL tool_use blocks in one turn (parallel tool calls) —
+    # every one of them must eventually get a tool_result, or the next API call
+    # is rejected with a ValidationException.
+    tool_blocks = [
+        b for b in content_blocks if isinstance(b, dict) and b.get("type") == "tool_use"
+    ]
+    terminal = next(
+        (b for b in tool_blocks if b["name"] in ("answer_directly", "request_clarification")),
         None,
     )
 
-    if tool_block is None:
+    if not tool_blocks:
         # Claude returned plain text without a tool call — treat as a final answer
         text = next(
             (b["text"] for b in content_blocks if isinstance(b, dict) and b.get("type") == "text"),
@@ -103,102 +114,53 @@ def agent_node(state: AgentState, llm: BedrockLLM) -> AgentState:
         state["citations"] = _build_citations(state.get("all_retrieved_chunks", []))
         state["is_done"] = True
 
-    elif tool_block["name"] == "answer_directly":
-        # Terminal tool: extract the answer and finish
-        state["answer"] = tool_block["input"]["answer"]
+    elif terminal is not None and terminal["name"] == "answer_directly":
+        # Terminal tool: extract the answer and finish. If the loop resumes
+        # (verifier retry), the verifier synthesizes tool_results for this turn.
+        # Model-generated input is untrusted: the "answer" key can be missing when
+        # the response was truncated at max_tokens — fail soft, never KeyError.
+        answer = terminal["input"].get("answer", "")
+        if not answer:
+            logger.warning("agent_answer_missing", stop_reason=stop_reason)
+            answer = (
+                "I was unable to produce a complete answer. Please retry or "
+                "rephrase the question."
+            )
+        state["answer"] = answer
         state["citations"] = _build_citations(state.get("all_retrieved_chunks", []))
         state["is_done"] = True
         logger.info("agent_answered", iteration=state.get("iteration", 0))
 
-    elif tool_block["name"] == "request_clarification":
-        # Terminal tool: relay the clarification question to the caller
-        state["clarification_needed"] = tool_block["input"]["question"]
-        state["answer"] = f"Clarification needed: {tool_block['input']['question']}"
+    elif terminal is not None:
+        # request_clarification — relay the question to the caller
+        question = terminal["input"].get("question", "Could you rephrase your question?")
+        state["clarification_needed"] = question
+        state["answer"] = f"Clarification needed: {question}"
         state["citations"] = []
         state["is_done"] = True
         logger.info("agent_clarification_requested")
 
     else:
-        # Non-terminal tool (e.g. search_knowledge_base): hand off to tool_executor
-        state["pending_tool_name"] = tool_block["name"]
-        state["pending_tool_input"] = tool_block["input"]
-        state["pending_tool_id"] = tool_block["id"]
+        # Non-terminal tools (e.g. search_knowledge_base): hand ALL of them to
+        # tool_executor so each tool_use id gets a matching tool_result
+        state["pending_tools"] = [
+            {"name": b["name"], "input": b["input"], "id": b["id"]} for b in tool_blocks
+        ]
         state["is_done"] = False
         logger.info(
-            "agent_tool_selected",
-            tool=tool_block["name"],
+            "agent_tools_selected",
+            tools=[b["name"] for b in tool_blocks],
             iteration=state.get("iteration", 0),
         )
 
     state["iteration"] = state.get("iteration", 0) + 1
-    _record(state, "agent", t0, tin, tout, cache_write, cache_read)
-    return state
 
-
-# ── Tool executor node ────────────────────────────────────────────────────────
-
-def tool_executor_node(state: AgentState, executor: ToolExecutor) -> AgentState:
-    """Run the tool Claude chose and append the result to the message history.
-
-    The result is wrapped in a tool_result content block so Claude sees it
-    on the next turn and can reason over it.
-    """
-    t0 = time.perf_counter()
-
-    tool_name = state["pending_tool_name"]
-    tool_input = state["pending_tool_input"]
-    tool_id = state["pending_tool_id"]
-
-    result = executor.execute(tool_name, tool_input, state["tenant_id"])
-
-    # Accumulate retrieved chunks for citation building later.
-    # Deduplicate across multiple search calls.
-    if tool_name == "search_knowledge_base" and result.get("chunks"):
-        existing = state.get("all_retrieved_chunks", [])
-        seen_ids = {c["chunk_id"] for c in existing}
-        for chunk in result["chunks"]:
-            if chunk["chunk_id"] not in seen_ids:
-                existing.append(chunk)
-                seen_ids.add(chunk["chunk_id"])
-        state["all_retrieved_chunks"] = existing
-
-    # Append the tool result as a user-role message (Anthropic API convention)
-    state["messages"].append(
-        {
-            "role": "user",
-            "content": [
-                {
-                    "type": "tool_result",
-                    "tool_use_id": tool_id,
-                    "content": json.dumps(result),
-                }
-            ],
-        }
-    )
-
-    logger.info(
-        "tool_executed",
-        tool=tool_name,
-        chunks_found=result.get("total_found", "n/a"),
-    )
-    _record(state, f"tool:{tool_name}", t0, 0, 0)
-    return state
-
-
-# ── Conditional edge ──────────────────────────────────────────────────────────
-
-def should_continue(state: AgentState) -> str:
-    """Route after agent_node.
-
-    Returns "end" when the agent is done or has hit the iteration cap.
-    Returns "execute_tool" when a non-terminal tool is pending.
-    """
-    if state.get("is_done", False):
-        return "end"
-
-    # Hard safety cap — force termination if the agent loops too many times
-    if state.get("iteration", 0) >= MAX_ITERATIONS:
+    # Hard safety cap — enforced HERE in the node, not in should_continue:
+    # LangGraph persists state changes only from nodes; mutations made inside a
+    # conditional-edge function are silently discarded.
+    if not state.get("is_done") and state["iteration"] >= MAX_ITERATIONS:
         logger.warning("agent_iteration_cap_hit", iteration=state["iteration"])
+        state["pending_tools"] = []
         if not state.get("answer"):
             state["answer"] = (
                 "I was unable to find sufficient information to answer your question "
@@ -206,9 +168,83 @@ def should_continue(state: AgentState) -> str:
             )
             state["citations"] = _build_citations(state.get("all_retrieved_chunks", []))
         state["is_done"] = True
-        return "end"
 
+    _record(state, "agent", t0, tin, tout, cache_write, cache_read)
+    return state
+
+
+# ── Tool executor node ────────────────────────────────────────────────────────
+
+def tool_executor_node(state: AgentState, executor: ToolExecutor) -> AgentState:
+    """Run every tool Claude chose this turn and append the results.
+
+    All results go back in ONE user-role message with one tool_result block per
+    tool_use id (Anthropic API convention — every id must be answered).
+    """
+    t0 = time.perf_counter()
+
+    result_blocks = []
+    tool_names = []
+    for tool in state["pending_tools"]:
+        result = executor.execute(tool["name"], tool["input"], state["tenant_id"])
+        tool_names.append(tool["name"])
+
+        # Accumulate retrieved chunks for citation building later.
+        # Deduplicate across multiple search calls.
+        if tool["name"] == "search_knowledge_base" and result.get("chunks"):
+            existing = state.get("all_retrieved_chunks", [])
+            seen_ids = {c["chunk_id"] for c in existing}
+            for chunk in result["chunks"]:
+                if chunk["chunk_id"] not in seen_ids:
+                    existing.append(chunk)
+                    seen_ids.add(chunk["chunk_id"])
+            state["all_retrieved_chunks"] = existing
+
+        result_blocks.append(
+            {
+                "type": "tool_result",
+                "tool_use_id": tool["id"],
+                "content": json.dumps(result),
+            }
+        )
+        logger.info(
+            "tool_executed",
+            tool=tool["name"],
+            chunks_found=result.get("total_found", "n/a"),
+        )
+
+    state["messages"].append({"role": "user", "content": result_blocks})
+    state["pending_tools"] = []
+
+    _record(state, f"tool:{'+'.join(tool_names)}", t0, 0, 0)
+    return state
+
+
+# ── Conditional edge ──────────────────────────────────────────────────────────
+
+def should_continue(state: AgentState) -> str:
+    """Route after agent_node. Pure function — LangGraph discards edge mutations.
+
+    Returns "verify" when a cited answer is ready for the groundedness check,
+    "end" when the loop is finished, or "execute_tool" when non-terminal
+    tools are pending. The iteration cap is enforced inside agent_node.
+    """
+    if state.get("is_done", False):
+        return _finish_route(state)
     return "execute_tool"
+
+
+def _finish_route(state: AgentState) -> str:
+    """Decide whether a finished answer still needs the groundedness check."""
+    if state.get("clarification_needed"):
+        return "end"       # nothing factual to verify
+    if not state.get("citations"):
+        return "end"       # no cited chunks to audit against
+    if state.get("groundedness"):
+        return "end"       # verifier already delivered its verdict
+    if state.get("iteration", 0) >= MAX_ITERATIONS:
+        return "end"       # cap-hit fallback answers are not worth a retry loop
+    return "verify"
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

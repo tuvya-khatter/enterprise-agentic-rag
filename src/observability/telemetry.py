@@ -38,6 +38,11 @@ COST_COUNTER = Counter(
     "Estimated total LLM cost in USD",
     labelnames=["tenant_id"],
 )
+GROUNDEDNESS_COUNTER = Counter(
+    "rag_groundedness_total",
+    "Groundedness audit verdicts on cited answers",
+    labelnames=["tenant_id", "verdict"],  # verdict: passed|revised|skipped
+)
 
 
 def setup_logging() -> None:
