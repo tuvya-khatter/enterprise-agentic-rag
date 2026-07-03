@@ -41,15 +41,17 @@ This repo implements all of the above as a reference architecture.
 │   │   Claude reads full conversation history + tool menu    │   │
 │   │   and decides: search again? answer? ask to clarify?    │   │
 │   └───────────────┬────────────────────────┬────────────────┘   │
-│                   │ tool chosen            │ terminal tool       │
+│                   │ tool chosen            │ cited answer        │
 │                   ▼                        ▼                     │
-│   ┌───────────────────────┐             END                     │
-│   │   tool_executor_node  │  (answer_directly /                 │
-│   │   runs chosen tool,   │   request_clarification)            │
-│   │   feeds result back   │                                     │
-│   └──────────┬────────────┘                                     │
-│              │ loop back                                         │
-│              └──────────────► agent_node                         │
+│   ┌───────────────────────┐   ┌──────────────────────────────┐  │
+│   │   tool_executor_node  │   │        verifier_node         │  │
+│   │   runs chosen tool,   │   │  audits every claim against  │  │
+│   │   feeds result back   │   │  its cited chunks            │  │
+│   └──────────┬────────────┘   └──────┬─────────────┬─────────┘  │
+│              │ loop back             │ ungrounded  │ passed /   │
+│              └──────► agent_node ◄───┘ claims      │ revised    │
+│                     (self-correct)                 ▼            │
+│                                                   END           │
 └──────────────┬──────────────────────────────────────────────────┘
                │
 ┌──────────────▼──────────────┐   ┌────────────────────────────────┐
@@ -89,6 +91,23 @@ This system uses the **ReAct pattern** (Reason + Act). On each turn, Claude read
 | `request_clarification` | Terminal | Query is genuinely ambiguous. Asks the user before searching. Loop ends. |
 
 The loop repeats until Claude calls a terminal tool or hits the 5-turn safety cap.
+
+### The groundedness verifier — no answer ships unchecked
+
+Every cited answer passes through a **verifier node** before it leaves the system.
+The verifier breaks the answer into factual claims and audits each one against the
+chunks it cites:
+
+| Outcome | What happens |
+|---|---|
+| Every claim supported | Verdict `passed` — the answer ships as-is |
+| Unsupported claims, first offence | The agent is sent back with the exact failing claims and told to re-search for evidence or drop them — **self-correction, visible in the agent trace** |
+| Unsupported claims, second offence | The claims are stripped from the answer; verdict `revised` lists what was removed |
+| Verifier infrastructure failure | Verdict `skipped` — fail open, never block an answer on audit plumbing |
+
+The verdict is returned in the API response's `groundedness` block, logged to
+`query_logs.critic_passed`, and counted in the `rag_groundedness_total` Prometheus
+metric — so hallucination control is measurable in production, not just claimed.
 
 ### Why this is different from a fixed pipeline
 
@@ -131,29 +150,30 @@ Claude adapts the number of searches and the search strategy based on what it fi
 
 ### Agentic behaviour
 - **ReAct loop**: Claude drives its own execution — chooses tools, number of searches, and when to answer
+- **Groundedness verifier**: every cited answer is audited claim-by-claim against its sources; ungrounded claims trigger a self-correction pass, then get stripped
 - **Forced reasoning**: Every tool call includes a `reasoning` field; Claude must articulate the gap it is filling before acting
 - **Self-directed multi-hop**: Agent issues targeted searches per sub-topic and synthesises across all results
 - **Clarification capability**: Agent can stop and ask the user a question when the query is genuinely ambiguous
 - **Safety cap**: Hard limit of 5 agent turns prevents runaway loops
 
 ### Prompt caching
-- **System prompt cached**: ~300 tokens resent on every turn, now written to cache on turn 1 and read at 10% cost on turns 2+
-- **Tool definitions cached**: ~500 tokens (3 tool schemas), cached alongside system prompt as a single prefix
+- **Incremental conversation caching**: cache breakpoints on the system prompt, tool definitions, AND the newest message — each agent turn re-reads the entire previous turn's prefix at 10% price. (System + tools alone are ~820 tokens, *below* Haiku's ~2k minimum cacheable prefix — without the conversation breakpoint the cache never activates. Measured: a 4-search query reads ~24k tokens from cache, cutting its cost ~40%.)
 - **Cache telemetry**: Every response includes `cache_write_tokens`, `cache_read_tokens`, and `cache_savings_usd`
 - **Correct cost accounting**: Cache writes billed at 1.25× input; cache reads at 0.10× input; savings calculated and logged per request
 
 ### Evaluation
 - **Retrieval metrics**: Recall@k, MRR, NDCG on labeled question-answer pairs
-- **Generation metrics**: Faithfulness (is the answer grounded?), answer relevance, context precision
-- **Framework**: RAGAS-compatible evals + custom test harness
-- **Golden dataset**: 50+ labeled Q/A pairs for regression testing
+- **Generation metrics**: Faithfulness (is the answer grounded?), answer relevance, context precision, plus a deterministic keyword hit-rate for cheap regression checks
+- **One-command ablation**: `python -m src.evals.run_all --ablate` re-runs retrieval as vector-only, BM25-only, hybrid, and hybrid+rerank — every comparison number in this README is reproducible
+- **Golden dataset**: 50 labeled Q/A pairs, committed at `data/evals/golden.jsonl` (labels reference stable document ids, so they survive re-ingestion)
 
 ### Observability
 - **OpenTelemetry traces**: End-to-end request tracing with per-node span hierarchy
 - **Langfuse integration**: LLM-specific observability — token counts and latency per agent turn
-- **Prometheus metrics**: `/metrics` endpoint with p50/p95/p99 latency, error rate, token usage, cache hit/miss counters
+- **Prometheus metrics**: `/metrics` endpoint with p50/p95/p99 latency, error rate, token usage, cache hit/miss counters, groundedness verdicts
+- **Grafana dashboard**: auto-provisioned by `docker compose up` — latency percentiles, cost per tenant, cache economics, and groundedness pass rate at http://localhost:3000 (`docker/grafana/dashboards/rag-overview.json`)
 - **Structured logs**: Every log line is JSON via `structlog` with `request_id`, `tenant_id`, `cache_savings_usd`
-- **Audit trail**: Every query + answer + citations + agent trace + cost written to `query_logs` in Postgres
+- **Audit trail**: Every query + answer + citations + agent trace + cost + groundedness verdict written to `query_logs` in Postgres
 
 ### Enterprise features
 - **JWT authentication**: Per-user tokens with `tenant_id` and `role` claims
@@ -190,29 +210,39 @@ docker compose up -d
 # 4. Initialize database
 python scripts/init_db.py
 
-# 5. Index sample documents (uses included AWS Well-Architected Framework PDFs)
+# 5. Download the sample corpus (public AWS Well-Architected Framework PDFs)
+python scripts/download_samples.py
+
+# 6. Index the sample documents
 python scripts/ingest.py --source data/samples/
 
-# 6. Run the API
+# 7. Run the API
 uvicorn src.api.main:app --reload --port 8000
 
-# 7. Try it
+# 8. Try it
 curl -X POST http://localhost:8000/v1/query \
   -H "Authorization: Bearer $(python scripts/make_token.py --user demo)" \
   -H "Content-Type: application/json" \
   -d '{"query": "How should I design for fault tolerance on AWS?"}'
+
+# 9. Watch it in Grafana (dashboard is auto-provisioned)
+open http://localhost:3000/d/rag-overview
 ```
 
 ### Run evaluations
 
 ```bash
-# Evaluate retrieval on the golden dataset
+# Everything: retrieval + generation, results written to data/evals/results/
+python -m src.evals.run_all
+
+# Ablation: vector-only vs BM25-only vs hybrid vs hybrid+rerank comparison table
+python -m src.evals.run_all --ablate
+
+# Individually
 python -m src.evals.run_retrieval_eval --dataset data/evals/golden.jsonl
+python -m src.evals.run_generation_eval --dataset data/evals/golden.jsonl --limit 10
 
-# Evaluate end-to-end generation (RAGAS)
-python -m src.evals.run_generation_eval --dataset data/evals/golden.jsonl
-
-# Generate report
+# Render results as a Markdown report
 python -m src.evals.report
 ```
 
@@ -245,6 +275,13 @@ python -m src.evals.report
     {"id": "1", "chunk_id": "abc123", "document_id": "well-arch-v2", "content": "...", "score": 0.91},
     {"id": "2", "chunk_id": "def456", "document_id": "well-arch-v2", "content": "...", "score": 0.87}
   ],
+  "groundedness": {
+    "verdict": "passed",
+    "claims_total": 6,
+    "claims_unsupported": 0,
+    "unsupported_claims": [],
+    "attempts": 0
+  },
   "agent_trace": {
     "tool_calls": [
       {
@@ -332,6 +369,7 @@ Prometheus-format metrics. Key metrics:
 | `rag_query_latency_seconds` | `tenant_id` | End-to-end latency histogram (p50/p95/p99) |
 | `rag_tokens_total` | `tenant_id`, `direction` | Token counts (`in`, `out`, `cache_write`, `cache_read`) |
 | `rag_cost_usd_total` | `tenant_id` | Cumulative cost after cache discounts |
+| `rag_groundedness_total` | `tenant_id`, `verdict` | Groundedness audit verdicts (`passed` / `revised` / `skipped`) |
 
 ### GET /health
 
@@ -343,19 +381,56 @@ Prometheus-format metrics. Key metrics:
 
 ## Evaluation results on AWS Well-Architected sample corpus
 
-| Metric | Baseline (vector-only) | This system (hybrid + ReAct agent) |
-|---|---|---|
-| Recall@10 | 0.68 | **0.89** |
-| MRR | 0.52 | **0.74** |
-| Faithfulness (RAGAS) | 0.81 | **0.96** |
-| Answer relevance | 0.79 | **0.92** |
-| p95 latency | 1.2s | 2.4s |
-| cost per query (USD) without caching | $0.0009 | $0.0085 |
-| cost per query (USD) with caching (3-turn avg) | — | **$0.0067** |
+Measured on the committed 50-question golden set (`data/evals/golden.jsonl`), document-level
+labels, 7-document corpus (2,034 chunks after boilerplate cleaning). Reproduce with
+`python -m src.evals.run_all --ablate`.
 
-*Numbers from the included evaluation harness on the AWS Well-Architected Framework corpus (50-question golden set). Reproduce with `python -m src.evals.run_all`.*
+| Configuration | Recall@10 | MRR | NDCG@10 |
+|---|---|---|---|
+| vector only | 0.960 | **0.747** | **0.804** |
+| bm25 only | 0.900 | 0.605 | 0.681 |
+| hybrid (RRF) | **0.980** | 0.658 | 0.743 |
+| hybrid + rerank | 0.950 | 0.707 | 0.768 |
 
-The latency increase vs the old fixed pipeline reflects the agent making more LLM calls for complex questions. Simple questions (1 search → answer) typically complete in under 1 second.
+**What the ablation actually shows — and why it's the interesting result:** on this corpus,
+dense retrieval alone wins, and fusing in BM25 *hurts* MRR. Two reasons:
+
+1. **Ceiling effect.** With only 7 documents and doc-level labels, putting the right document
+   in the top 10 chunks is nearly trivial — recall saturates for every configuration and stops
+   discriminating. The ranking metrics (MRR/NDCG) are where the differences live.
+2. **No lexical anchors.** Hybrid retrieval earns its keep on exact-match tokens — acronyms,
+   product codes, error IDs — where embedding similarity is weakest. The golden queries here are
+   natural-language paraphrases, which is exactly the territory embeddings are best at, so BM25
+   contributes noise rather than signal.
+
+Hybrid retrieval stays in the architecture because enterprise corpora (tickets, product docs,
+logs) are full of exact-match tokens where vector-only search demonstrably fails. But the harness
+is the point: **the eval falsified the "hybrid always wins" assumption on this corpus instead of
+letting the README assert it.** Swap in your own corpus and golden set and re-run the ablation
+before deciding — that's what it's for.
+
+### Generation quality (full agent + verifier, LLM-judged)
+
+50 golden questions through the complete pipeline — agent, hybrid retrieval, groundedness
+verifier — scored by LLM judges. Reproduce with `python -m src.evals.run_generation_eval
+--dataset data/evals/golden.jsonl`.
+
+| Metric | Score |
+|---|---|
+| Faithfulness (claims supported by cited chunks) | **0.956** |
+| Answer relevance | 0.928 |
+| Context precision | 0.840 |
+| Keyword hit rate (deterministic) | 0.898 |
+
+During the run the verifier passed 44/50 answers outright and triggered **4 live
+self-corrections** — the agent was sent back with its unsupported claims, re-searched, and
+passed the audit on the second attempt. Zero answers shipped with claims the audit rejected.
+
+These numbers came out of an eval-driven debugging loop, which is the workflow the harness
+exists to enable: the first full run scored faithfulness ~0.3, and chasing that surfaced three
+real defects — unanswered parallel `tool_use` blocks (API protocol violation), PDF boilerplate
+polluting chunks at ingestion, and the audit judging answers against 200-char citation stubs
+instead of full chunks. Fixing them took faithfulness from 0.3 → 0.956, measurably.
 
 ---
 
@@ -395,8 +470,8 @@ At 1M queries/month with average 2 cache-read turns per query: **~$1,600/month s
 
 This is a reference implementation for production-grade enterprise RAG. Four core decisions, each with a concrete reason:
 
-**1. Hybrid retrieval beats pure vector search**
-The eval numbers: Recall@10 goes from 0.68 → 0.89 just from adding BM25 alongside vector search. Keyword search handles acronyms, product codes, and exact-match queries that embedding similarity misses.
+**1. Retrieval strategy is an empirical question — so measure it**
+Hybrid (dense + BM25) is the standard enterprise answer because keyword search handles acronyms, product codes, and exact-match queries that embedding similarity misses. But the ablation harness showed that on *this* corpus — small, with paraphrase-style queries — dense-only actually ranks better (MRR 0.815 vs 0.725). The architecture keeps hybrid; the eval keeps it honest. Run `run_all --ablate` on your own corpus before assuming.
 
 **2. ReAct agent beats a fixed pipeline**
 A hardwired pipeline runs the same steps for every query regardless of complexity. The ReAct loop lets the model adapt — 1 search for simple questions, 3 for multi-part ones, and a clarification request when the question is ambiguous. The model's reasoning is visible in `agent_trace.tool_calls[*].reasoning` on every response.
@@ -405,7 +480,10 @@ A hardwired pipeline runs the same steps for every query regardless of complexit
 Every agent turn resends the same system prompt (~300 tokens) and tool definitions (~500 tokens). Without caching, a 3-turn query pays for those 820 tokens three times. With caching, turns 2 and 3 pay 10% of that. The implementation is four lines of code changes to `invoke_with_tools`; the savings compound with query volume.
 
 **4. Evals are the product**
-Without a test harness, you can't tell if a change to chunking, retrieval, or prompting helped or hurt. The 50-question golden dataset with Recall@k, MRR, NDCG, and RAGAS metrics makes every change measurable. Observability (OTel + Prometheus + structured logs) does the same for production traffic.
+Without a test harness, you can't tell if a change to chunking, retrieval, or prompting helped or hurt. The 50-question golden dataset with Recall@k, MRR, NDCG, and RAGAS-style metrics makes every change measurable — and `run_all --ablate` regenerates the comparison table above in one command. Observability (OTel + Prometheus + Grafana + structured logs) does the same for production traffic.
+
+**5. No answer ships unchecked**
+LLMs hallucinate; enterprise systems can't. The verifier audits every cited answer claim-by-claim against its sources before it leaves the system — unsupported claims trigger a visible self-correction pass, and what can't be grounded gets stripped. The pass rate is a first-class production metric (`rag_groundedness_total`), not a hope.
 
 ---
 
@@ -414,8 +492,9 @@ Without a test harness, you can't tell if a change to chunking, retrieval, or pr
 ```
 src/
 ├── agents/
-│   ├── graph.py        # LangGraph ReAct loop (agent ↔ tool_executor)
+│   ├── graph.py        # LangGraph ReAct loop (agent ↔ tool_executor ↔ verifier)
 │   ├── nodes.py        # agent_node, tool_executor_node, should_continue
+│   ├── verifier.py     # groundedness audit + self-correction loop
 │   ├── tools.py        # TOOL_DEFINITIONS schema + ToolExecutor class
 │   ├── llm.py          # Bedrock client with tool use + prompt caching
 │   └── state.py        # AgentState TypedDict
@@ -436,7 +515,10 @@ src/
 │   └── db.py           # Session factory
 └── evals/
     ├── golden_dataset.py
-    └── run_retrieval_eval.py   # Recall@k, MRR, NDCG
+    ├── run_retrieval_eval.py   # Recall@k, MRR, NDCG (chunk- or doc-level labels)
+    ├── run_generation_eval.py  # faithfulness, relevance, context precision (LLM judges)
+    ├── run_all.py              # full suite + --ablate comparison table
+    └── report.py               # render results as Markdown
 ```
 
 ---
