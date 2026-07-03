@@ -11,7 +11,7 @@ engine = create_engine(
     pool_pre_ping=True,
     pool_size=10,
     max_overflow=20,
-    echo=settings.app_env == "development",
+    echo=settings.log_level == "DEBUG",  # SQL statement logging only when explicitly debugging
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

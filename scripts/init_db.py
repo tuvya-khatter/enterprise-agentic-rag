@@ -1,4 +1,10 @@
 """Initialize the database schema + pgvector extension."""
+import sys
+from pathlib import Path
+
+# Allow running directly (`python scripts/init_db.py`) without installing the package
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from sqlalchemy import text
 
 from src.storage.db import engine

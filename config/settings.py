@@ -1,6 +1,15 @@
 """Centralized configuration via Pydantic Settings."""
 from functools import lru_cache
+from pathlib import Path
+
+from dotenv import load_dotenv
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Load .env into the real process environment so the AWS SDK (boto3) — which reads
+# AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY from the environment, not from these
+# Settings — picks up the credentials from any working directory. Existing real
+# env vars are not overridden.
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 
 class Settings(BaseSettings):
