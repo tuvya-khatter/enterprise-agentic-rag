@@ -1,12 +1,15 @@
 """FastAPI app entrypoint."""
+import re
 import time
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import boto3
 import structlog
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -27,7 +30,7 @@ from src.api.schemas import (
     QueryResponse,
     ToolCall,
 )
-from src.auth.jwt import get_current_user
+from src.auth.jwt import create_access_token, get_current_user
 from src.observability.telemetry import (
     COST_COUNTER,
     GROUNDEDNESS_COUNTER,
@@ -40,7 +43,10 @@ from src.observability.telemetry import (
 from src.retrieval.chunking import Chunker
 from src.retrieval.embeddings import BedrockEmbeddings
 from src.storage.db import get_db
-from src.storage.models import Chunk, Document, QueryLog
+from src.storage.models import Chunk, Document, QueryLog, User
+
+STATIC_DIR = Path(__file__).parent / "static"
+TENANT_RE = re.compile(r"^[a-z0-9-]{1,32}$")
 
 logger = structlog.get_logger()
 settings = get_settings()
@@ -272,3 +278,32 @@ def health(db: Session = Depends(get_db)) -> HealthResponse:
 @app.get("/metrics")
 def metrics() -> Response:
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+# ── Local demo web console ────────────────────────────────────────────────────
+# These two routes exist only to serve the single-page "glass-box" demo UI on a
+# developer's machine. /v1/demo-token hands the browser a JWT without embedding a
+# secret, so it is gated to development to avoid exposing token minting anywhere real.
+
+@app.get("/v1/demo-token")
+def demo_token(tenant: str = "default", db: Session = Depends(get_db)) -> dict:
+    if settings.app_env != "development":
+        raise HTTPException(status_code=404, detail="Not found")
+    if not TENANT_RE.match(tenant):
+        raise HTTPException(status_code=422, detail="Invalid tenant")
+
+    # query_logs.user_id is a FK, so the token must reference a real user row
+    email = f"demo@{tenant}.local"
+    user = db.query(User).filter_by(email=email).first()
+    if user is None:
+        user = User(email=email, tenant_id=tenant, role="user")
+        db.add(user)
+        db.commit()
+
+    token = create_access_token(user_id=str(user.id), tenant_id=tenant)
+    return {"token": token, "tenant": tenant}
+
+
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")

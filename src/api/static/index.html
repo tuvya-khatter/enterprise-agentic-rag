@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Enterprise Agentic RAG — Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg:#0a0a12; --panel:#11111c; --text:#ececf2; --muted:#8b8b9c;
+    --border:#1f1f2c; --accent:#6d8bff; --green:#4ade80; --yellow:#fbbf24; --red:#f87171;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    background:var(--bg); color:var(--text);
+    font-family:'JetBrains Mono', ui-monospace, monospace;
+    font-size:13px; line-height:1.6; min-width:1100px;
+  }
+  a { color:inherit; }
+
+  header {
+    height:56px; display:flex; align-items:center; justify-content:space-between;
+    padding:0 22px; border-bottom:1px solid var(--border); background:var(--panel);
+    position:sticky; top:0; z-index:10;
+  }
+  .brand { font-weight:700; letter-spacing:1.5px; font-size:12px; }
+  .brand span { color:var(--accent); }
+  .header-right { display:flex; align-items:center; gap:16px; }
+  select {
+    background:var(--bg); color:var(--text); border:1px solid var(--border);
+    border-radius:6px; padding:6px 10px; font-family:inherit; font-size:12px; cursor:pointer;
+  }
+  .grafana-btn {
+    background:var(--bg); color:var(--muted); border:1px solid var(--border);
+    border-radius:6px; padding:6px 12px; font-size:12px; cursor:pointer; text-decoration:none;
+  }
+  .grafana-btn:hover { color:var(--text); border-color:var(--accent); }
+  label.tenant-wrap { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+
+  main {
+    display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--border);
+    height:calc(100vh - 56px);
+  }
+  .col { background:var(--bg); overflow-y:auto; padding:22px; }
+  .col-title {
+    font-size:11px; letter-spacing:2px; text-transform:uppercase; color:var(--muted);
+    margin-bottom:14px; display:flex; align-items:center; gap:10px;
+  }
+
+  /* ask */
+  .ask-row { display:flex; gap:8px; margin-bottom:10px; }
+  #q {
+    flex:1; background:var(--panel); color:var(--text); border:1px solid var(--border);
+    border-radius:6px; padding:11px 13px; font-family:inherit; font-size:13px;
+  }
+  #q:focus { outline:none; border-color:var(--accent); }
+  #send {
+    background:var(--accent); color:#fff; border:none; border-radius:6px;
+    padding:0 16px; font-size:16px; cursor:pointer; font-family:inherit;
+  }
+  #send:disabled { opacity:0.5; cursor:default; }
+  .examples { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:26px; }
+  .example {
+    background:var(--panel); border:1px solid var(--border); border-radius:5px;
+    padding:5px 9px; font-size:11px; color:var(--muted); cursor:pointer;
+  }
+  .example:hover { color:var(--text); border-color:var(--accent); }
+
+  /* answer */
+  .answer-body { font-size:13.5px; line-height:1.8; }
+  .answer-body h2 { font-size:14px; font-weight:700; margin:14px 0 6px; }
+  .answer-body p { margin-bottom:10px; }
+  .answer-body strong { color:var(--text); font-weight:700; }
+  .cite {
+    display:inline-block; background:rgba(109,139,255,0.16); color:var(--accent);
+    border:1px solid rgba(109,139,255,0.4); border-radius:4px; padding:0 5px;
+    font-size:11px; font-weight:500; cursor:pointer; margin:0 1px;
+  }
+  .cite:hover { background:var(--accent); color:#fff; }
+  .clarify { border-left:2px solid var(--accent); padding-left:12px; color:var(--text); }
+  .error-banner {
+    border:1px solid var(--red); border-radius:6px; padding:12px 14px;
+    color:var(--red); background:rgba(248,113,113,0.08); font-size:12.5px;
+  }
+  .placeholder { color:var(--muted); font-size:12.5px; }
+
+  /* sources */
+  .sources { margin-top:26px; }
+  .source-row {
+    display:flex; gap:10px; padding:9px 0; border-bottom:1px solid var(--border);
+    align-items:baseline;
+  }
+  .source-row.hi { background:rgba(109,139,255,0.08); }
+  .source-row .content { flex:1; color:var(--muted); font-size:12px; }
+  .source-row .score { color:var(--muted); font-size:11px; }
+  .show-all {
+    background:none; border:none; color:var(--accent); cursor:pointer;
+    font-family:inherit; font-size:11px; padding:8px 0;
+  }
+
+  /* activity */
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); }
+  .dot.live { background:var(--green); animation:pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  .timeline { display:flex; flex-direction:column; gap:2px; }
+  .tl-item {
+    padding:9px 12px; border:1px solid var(--border); border-radius:6px; background:var(--panel);
+    font-size:12.5px; opacity:0; transform:translateY(4px);
+    animation:fadein 0.35s ease forwards;
+  }
+  @keyframes fadein { to { opacity:1; transform:none; } }
+  .tl-item .ico { margin-right:8px; }
+  .tl-item.correction { border-color:var(--yellow); color:var(--yellow); }
+  .tl-item .q { color:var(--muted); }
+  .tl-item .more { color:var(--accent); font-size:11px; }
+  .unsupported { color:var(--muted); font-size:11px; text-decoration:line-through; margin-top:4px; }
+  .badge {
+    display:inline-block; padding:2px 9px; border-radius:5px; font-weight:700;
+    font-size:11px; letter-spacing:0.5px; margin-left:6px;
+  }
+  .badge.passed { background:rgba(74,222,128,0.15); color:var(--green); border:1px solid var(--green); }
+  .badge.revised { background:rgba(251,191,36,0.15); color:var(--yellow); border:1px solid var(--yellow); }
+  .badge.skipped, .badge.none { background:rgba(139,139,156,0.15); color:var(--muted); border:1px solid var(--muted); }
+  .waiting { color:var(--muted); font-size:12.5px; padding:9px 12px; }
+  .waiting .cur { color:var(--accent); }
+
+  .metrics-strip {
+    margin-top:18px; padding-top:14px; border-top:1px solid var(--border);
+    font-size:12px; color:var(--muted); line-height:2;
+  }
+  .metrics-strip .n { color:var(--text); }
+  .metrics-strip .saved { color:var(--green); }
+  .idle { color:var(--muted); font-size:12.5px; padding:30px 0; text-align:center; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">ENTERPRISE <span>AGENTIC</span> RAG</div>
+  <div class="header-right">
+    <label class="tenant-wrap" title="acme-corp has no documents — demonstrates tenant isolation">
+      tenant
+      <select id="tenant">
+        <option value="default">default</option>
+        <option value="acme-corp">acme-corp</option>
+      </select>
+    </label>
+    <a class="grafana-btn" href="http://localhost:3000/d/rag-overview" target="_blank" rel="noopener">⚡ Grafana</a>
+  </div>
+</header>
+
+<main>
+  <section class="col" id="left">
+    <div class="col-title">Ask</div>
+    <div class="ask-row">
+      <input id="q" type="text" placeholder="Ask a question about the AWS Well-Architected Framework…" autocomplete="off" />
+      <button id="send">→</button>
+    </div>
+    <div class="examples" id="examples"></div>
+
+    <div class="col-title">Answer</div>
+    <div id="answer"><div class="idle">Ask a question to see a cited, audited answer.</div></div>
+
+    <div class="sources" id="sources"></div>
+  </section>
+
+  <section class="col" id="right">
+    <div class="col-title">Agent activity <span class="dot" id="live-dot"></span> <span id="live-label"></span></div>
+    <div id="activity"><div class="idle">Run a query to watch the agent think.</div></div>
+    <div id="metrics"></div>
+  </section>
+</main>
+
+<script>
+const EXAMPLES = [
+  "Why should you test recovery procedures?",
+  "What are best practices for managing credentials and secrets?",
+  "Compare the Reliability and Security pillars on protecting data.",
+];
+const WAIT_STEPS = ["agent reasoning…", "searching knowledge base…", "auditing answer…"];
+const tokenCache = {};
+let waitTimer = null;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => { const d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; };
+
+function renderExamples() {
+  $("examples").innerHTML = "";
+  EXAMPLES.forEach((ex) => {
+    const b = document.createElement("button");
+    b.className = "example";
+    b.textContent = ex;
+    b.onclick = () => { $("q").value = ex; runQuery(); };
+    $("examples").appendChild(b);
+  });
+}
+
+// answer text (escaped) → light markdown: ## headings, **bold**, [N] citation chips, paragraphs
+function renderAnswer(raw) {
+  const blocks = esc(raw).split(/\n{2,}/).map((para) => {
+    let p = para.trim();
+    if (!p) return "";
+    let tag = "p";
+    if (p.startsWith("## ")) { tag = "h2"; p = p.slice(3); }
+    p = p.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    p = p.replace(/\[(\d+)\]/g, (_, n) => `<span class="cite" data-n="${n}">[${n}]</span>`);
+    p = p.replace(/\n/g, "<br>");
+    return `<${tag}>${p}</${tag}>`;
+  });
+  return `<div class="answer-body">${blocks.join("")}</div>`;
+}
+
+function renderSources(citations) {
+  const box = $("sources");
+  box.innerHTML = "";
+  if (!citations.length) return;
+  const title = document.createElement("div");
+  title.className = "col-title";
+  title.textContent = `Sources (${citations.length})`;
+  box.appendChild(title);
+
+  citations.forEach((c, i) => {
+    const row = document.createElement("div");
+    row.className = "source-row" + (i >= 3 ? " extra" : "");
+    row.id = "src-" + c.id;
+    if (i >= 3) row.style.display = "none";
+    row.innerHTML = `<span class="cite">[${esc(c.id)}]</span>` +
+      `<span class="content">${esc(c.content)}</span>` +
+      `<span class="score">${Number(c.score).toFixed(3)}</span>`;
+    box.appendChild(row);
+  });
+
+  if (citations.length > 3) {
+    const btn = document.createElement("button");
+    btn.className = "show-all";
+    btn.textContent = `+ show all ${citations.length} sources`;
+    btn.onclick = () => {
+      box.querySelectorAll(".source-row.extra").forEach((r) => (r.style.display = "flex"));
+      btn.remove();
+    };
+    box.appendChild(btn);
+  }
+}
+
+function wireCitations() {
+  document.querySelectorAll(".answer-body .cite").forEach((chip) => {
+    chip.onclick = () => {
+      const n = chip.getAttribute("data-n");
+      const row = $("src-" + n);
+      if (!row) return;
+      row.style.display = "flex";
+      document.querySelectorAll(".source-row").forEach((r) => r.classList.remove("hi"));
+      row.classList.add("hi");
+      row.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+  });
+}
+
+function setLive(on) {
+  $("live-dot").className = "dot" + (on ? " live" : "");
+  $("live-label").textContent = on ? "LIVE" : "";
+}
+
+function startWaiting() {
+  setLive(true);
+  const act = $("activity");
+  let i = 0;
+  const paint = () => {
+    act.innerHTML = `<div class="waiting">${WAIT_STEPS.map((s, k) =>
+      k === i ? `<span class="cur">▸ ${s}</span>` : `<span style="opacity:.4">· ${s}</span>`
+    ).join("<br>")}</div>`;
+    i = (i + 1) % WAIT_STEPS.length;
+  };
+  paint();
+  waitTimer = setInterval(paint, 2000);
+}
+
+function stopWaiting() {
+  clearInterval(waitTimer);
+  waitTimer = null;
+  setLive(false);
+}
+
+// build the ordered list of timeline items from the real trace + groundedness
+function buildTimeline(data) {
+  const items = [];
+  (data.agent_trace.tool_calls || []).forEach((t) => {
+    if (t.tool_name === "search_knowledge_base") {
+      const qs = t.queries || [];
+      const first = qs[0] || "";
+      const more = qs.length > 1 ? `<span class="more">+${qs.length - 1} more</span>` : "";
+      items.push(`🔍 searched: <span class="q">"${esc(first)}"</span> ${more}`);
+    } else if (t.tool_name === "answer_directly") {
+      items.push(`✍ drafted answer with citations`);
+    } else if (t.tool_name === "request_clarification") {
+      items.push(`❓ asked for clarification`);
+    }
+  });
+
+  const g = data.groundedness;
+  if (g && g.attempts > 0) {
+    items.push({ correction: true,
+      html: `⟲ audit rejected ${g.claims_unsupported} claim(s) → agent re-searched` });
+  }
+  if (!g) {
+    items.push(`🛡 groundedness <span class="badge none">NOT AUDITED</span>`);
+  } else if (g.verdict === "passed") {
+    items.push(`🛡 groundedness audit: ${g.claims_total} claims <span class="badge passed">PASSED</span>`);
+  } else if (g.verdict === "revised") {
+    const list = (g.unsupported_claims || []).map((c) => `<div class="unsupported">${esc(c)}</div>`).join("");
+    items.push(`🛡 groundedness audit <span class="badge revised">REVISED</span>${list}`);
+  } else {
+    items.push(`🛡 groundedness <span class="badge skipped">${esc((g.verdict || "skipped").toUpperCase())}</span>`);
+  }
+  return items;
+}
+
+function playTimeline(items) {
+  const act = $("activity");
+  act.innerHTML = '<div class="timeline"></div>';
+  const tl = act.querySelector(".timeline");
+  items.forEach((it, i) => {
+    setTimeout(() => {
+      const div = document.createElement("div");
+      const correction = typeof it === "object" && it.correction;
+      div.className = "tl-item" + (correction ? " correction" : "");
+      div.innerHTML = correction ? it.html : it;
+      tl.appendChild(div);
+    }, i * 400);
+  });
+}
+
+function renderMetrics(m) {
+  const saved = m.cache_read_tokens > 0
+    ? ` · <span class="saved">saved $${m.cache_savings_usd.toFixed(4)} via cache</span>` : "";
+  $("metrics").innerHTML = `<div class="metrics-strip">` +
+    `cost <span class="n">$${m.cost_usd.toFixed(4)}</span> · ` +
+    `<span class="n">${(m.latency_ms / 1000).toFixed(1)}s</span><br>` +
+    `<span class="n">${m.tokens_in.toLocaleString()}</span> in / ` +
+    `<span class="n">${m.tokens_out.toLocaleString()}</span> out · ` +
+    `<span class="n">${m.cache_read_tokens.toLocaleString()}</span> cached${saved}<br>` +
+    `<span style="opacity:.6">${esc(m.request_id)} · ${esc(m.model)}</span></div>`;
+}
+
+async function getToken(tenant) {
+  if (tokenCache[tenant]) return tokenCache[tenant];
+  const r = await fetch(`/v1/demo-token?tenant=${encodeURIComponent(tenant)}`);
+  if (!r.ok) throw new Error(`demo-token ${r.status}`);
+  const { token } = await r.json();
+  tokenCache[tenant] = token;
+  return token;
+}
+
+function showError(msg) {
+  stopWaiting();
+  $("answer").innerHTML = `<div class="error-banner">${esc(msg)}</div>`;
+  $("activity").innerHTML = '<div class="idle">—</div>';
+  $("metrics").innerHTML = "";
+}
+
+async function runQuery() {
+  const query = $("q").value.trim();
+  if (!query) return;
+  const tenant = $("tenant").value;
+
+  $("send").disabled = true;
+  $("answer").innerHTML = '<div class="placeholder">running…</div>';
+  $("sources").innerHTML = "";
+  $("metrics").innerHTML = "";
+  startWaiting();
+
+  try {
+    const token = await getToken(tenant);
+    const resp = await fetch("/v1/query", {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+    });
+
+    if (!resp.ok) {
+      let detail = resp.statusText;
+      try { detail = (await resp.json()).detail || detail; } catch (e) {}
+      throw new Error(`${resp.status} — ${detail}`);
+    }
+
+    const data = await resp.json();
+    stopWaiting();
+
+    if (data.agent_trace.clarification_needed) {
+      $("answer").innerHTML = `<div class="answer-body clarify">${esc(data.answer)}</div>`;
+      $("q").placeholder = "Refine your question…";
+    } else {
+      $("answer").innerHTML = renderAnswer(data.answer);
+      wireCitations();
+    }
+    renderSources(data.citations || []);
+    playTimeline(buildTimeline(data));
+    renderMetrics(data.metadata);
+  } catch (err) {
+    const msg = /Failed to fetch|NetworkError/.test(String(err))
+      ? "Could not reach the server. Is it running?  uvicorn src.api.main:app --port 8000"
+      : String(err.message || err);
+    showError(msg);
+  } finally {
+    $("send").disabled = false;
+  }
+}
+
+$("send").onclick = runQuery;
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter") runQuery(); });
+$("tenant").addEventListener("change", () => {
+  $("answer").innerHTML = '<div class="idle">Ask a question to see a cited, audited answer.</div>';
+  $("sources").innerHTML = "";
+  $("activity").innerHTML = '<div class="idle">Run a query to watch the agent think.</div>';
+  $("metrics").innerHTML = "";
+});
+renderExamples();
+</script>
+</body>
+</html>

@@ -229,6 +229,17 @@ curl -X POST http://localhost:8000/v1/query \
 open http://localhost:3000/d/rag-overview
 ```
 
+### Web console
+
+With the server running (step 7), open **http://localhost:8000/** for a single-page
+"glass-box" console: ask a question and watch the agent's activity in real time — the
+searches it runs, the answer with clickable citation chips, the groundedness verdict
+(passed / self-corrected / revised), and per-query cost, latency, and cache savings. A
+tenant switcher demonstrates isolation (`acme-corp` has no documents, so it returns
+"not enough information"). Served by FastAPI, no build step. Dev-only.
+
+<!-- screenshot: docs/console.png -->
+
 ### Run evaluations
 
 ```bash
