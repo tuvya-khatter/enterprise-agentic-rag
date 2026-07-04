@@ -50,7 +50,7 @@
   }
 
   /* ask */
-  .ask-row { display:flex; gap:8px; margin-bottom:10px; }
+  .ask-row { display:flex; gap:8px; margin-bottom:26px; }
   #q {
     flex:1; background:var(--panel); color:var(--text); border:1px solid var(--border);
     border-radius:6px; padding:11px 13px; font-family:inherit; font-size:13px;
@@ -61,12 +61,6 @@
     padding:0 16px; font-size:16px; cursor:pointer; font-family:inherit;
   }
   #send:disabled { opacity:0.5; cursor:default; }
-  .examples { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:26px; }
-  .example {
-    background:var(--panel); border:1px solid var(--border); border-radius:5px;
-    padding:5px 9px; font-size:11px; color:var(--muted); cursor:pointer;
-  }
-  .example:hover { color:var(--text); border-color:var(--accent); }
 
   /* answer */
   .answer-body { font-size:13.5px; line-height:1.8; }
@@ -157,7 +151,6 @@
       <input id="q" type="text" placeholder="Ask a question about the AWS Well-Architected Framework…" autocomplete="off" />
       <button id="send">→</button>
     </div>
-    <div class="examples" id="examples"></div>
 
     <div class="col-title">Answer</div>
     <div id="answer"><div class="idle">Ask a question to see a cited, audited answer.</div></div>
@@ -173,28 +166,12 @@
 </main>
 
 <script>
-const EXAMPLES = [
-  "Why should you test recovery procedures?",
-  "What are best practices for managing credentials and secrets?",
-  "Compare the Reliability and Security pillars on protecting data.",
-];
 const WAIT_STEPS = ["agent reasoning…", "searching knowledge base…", "auditing answer…"];
 const tokenCache = {};
 let waitTimer = null;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => { const d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; };
-
-function renderExamples() {
-  $("examples").innerHTML = "";
-  EXAMPLES.forEach((ex) => {
-    const b = document.createElement("button");
-    b.className = "example";
-    b.textContent = ex;
-    b.onclick = () => { $("q").value = ex; runQuery(); };
-    $("examples").appendChild(b);
-  });
-}
 
 // answer text (escaped) → light markdown: ## headings, **bold**, [N] citation chips, paragraphs
 function renderAnswer(raw) {
@@ -415,7 +392,6 @@ $("tenant").addEventListener("change", () => {
   $("activity").innerHTML = '<div class="idle">Run a query to watch the agent think.</div>';
   $("metrics").innerHTML = "";
 });
-renderExamples();
 </script>
 </body>
 </html>
