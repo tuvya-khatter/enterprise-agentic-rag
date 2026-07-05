@@ -536,7 +536,7 @@ src/
 
 ## Built by
 
-Tuvya Khatter — UMass Amherst CS & Math '26. This project applies patterns from production work at Comprinno Technologies (Amazon Bedrock voicebot) to the enterprise RAG domain. Read more at [tuvyakhatter.com](https://tuvyakhatter.com) or reach me at tuvya.khatter@gmail.com.
+Tuvya Khatter — UMass Amherst CS & Math '26. This project applies patterns from production work at Comprinno Technologies (Amazon Bedrock voicebot) to the enterprise RAG domain. Read more at (https://tuvya-khatter.github.io/) or reach me at tuvya.khatter@gmail.com.
 
 ## License
 
