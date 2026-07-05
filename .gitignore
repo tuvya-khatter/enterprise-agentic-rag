@@ -34,3 +34,4 @@ data/evals/*.jsonl
 !data/evals/golden.jsonl
 data/evals/results/
 pgdata/
+.claude/
